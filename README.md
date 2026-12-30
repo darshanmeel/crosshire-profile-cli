@@ -153,6 +153,8 @@ What `copy` does with a row:
 - **Words stay only where the closed profile shows them too.** Rare ones become `country_other`.
 - **Amounts stay, salaries too.** Persons who stand out by them get a secret factor on all their amounts, so totals change, sometimes by a lot; `--exact-amounts` leaves them. One known fee or price of such a person gives the factor away. `--hide salary` closes a column.
 
+**With or without `--links`?** Only tables: leave it out, `copy` finds the keys itself and the tables still join. Ids or names inside JSON, paths or messages: use it. Without it such a text becomes filler words.
+
 **`copy --links`: relations you know already survive, and each one is counted before and after**, for records of platforms such as query history and pipeline runs. Tried with example records only, not with real ones yet. Name the relations in a file, `links.json`:
 ```json
 {"groups": {"query id": ["queries.QUERY_ID", "steps.query_id"], "pipeline": ["runs.pipeline", "steps.pipeline"]},

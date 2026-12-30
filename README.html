@@ -227,6 +227,7 @@ $ python -m profiler profile postgres:shop --query &quot;days=SELECT day, sum(am
 <li><strong>Words stay only where the closed profile shows them too.</strong> Rare ones become <code>country_other</code>.</li>
 <li><strong>Amounts stay, salaries too.</strong> Persons who stand out by them get a secret factor on all their amounts, so totals change, sometimes by a lot; <code>--exact-amounts</code> leaves them. One known fee or price of such a person gives the factor away. <code>--hide salary</code> closes a column.</li>
 </ul>
+<p><strong>With or without <code>--links</code>?</strong> Only tables: leave it out, <code>copy</code> finds the keys itself and the tables still join. Ids or names inside JSON, paths or messages: use it. Without it such a text becomes filler words.</p>
 <p><strong><code>copy --links</code>: relations you know already survive, and each one is counted before and after</strong>, for records of platforms such as query history and pipeline runs. Tried with example records only, not with real ones yet. Name the relations in a file, <code>links.json</code>:</p>
 <pre><code class="language-json">{&quot;groups&quot;: {&quot;query id&quot;: [&quot;queries.QUERY_ID&quot;, &quot;steps.query_id&quot;], &quot;pipeline&quot;: [&quot;runs.pipeline&quot;, &quot;steps.pipeline&quot;]},
  &quot;inside&quot;: [&quot;queries.QUERY_TAG&quot;, &quot;steps.path&quot;],
