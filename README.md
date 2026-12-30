@@ -172,6 +172,7 @@ $ python -m profiler copy records/ -o copy/ --links links.json
 - **The command counts the matches before and after,** between the columns of a group and from a group into each text of `inside`, and ends with 3 when one is lost. Of more than 200,000 texts it counts a part.
 - **Weaker than a copy without it:** one known real time gives all of them, and a frequent name can be guessed by its share. A word in `words` is not looked for by the check. Real values in a column of `keep`, such as a row number, are named in the label as kept on your word and are no finding; names, mails and other personal values there still are. The label says all of this.
 - MAP and STRUCT columns become JSON texts. Tables and columns keep their names.
+- **`--hide` empties the column only.** The same number inside a JSON text or a message stays: leave such a text out when the number is secret.
 - `check copy/ --copy --source records/ --links links.json` compares values and links again, with the same exit codes.
 
 ## What the label says
