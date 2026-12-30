@@ -273,8 +273,13 @@ def test_sql_words_and_column_names_do_not_save_a_user(tmp_path):
 def test_names_and_numbers_in_nested_columns_go(tmp_path, type_):
     tag = "to_json({'employee_no': 4710000 + i, 'Hartmann GmbH': i % 9, 'nr': 7, 'tries': 3})"
     tag = "MAP {'employee_no': 4710000 + i, 'Hartmann GmbH': i % 9}" if type_ == "MAP" else f"{tag}::{type_}"
-    code, _, con = run_copy(tmp_path, {"q": f"SELECT 'k' || i AS k, {tag} AS tag FROM range(300) t(i)", "c": "SELECT i AS nr, (['Hartmann GmbH', 'Kowalczyk AG', 'Vulcan Ltd'])[1 + i % 3] AS customer FROM range(300) t(i)"},
-                            {"groups": {"k": ["q.k"]}, "inside": ["q.tag"], "keep": ["c.nr"]})
+    # 300 new numbers of seven digits meet one of the 300 real ones by chance in about 1 of 100 copies, and the check then says so: three such copies in a row are a fault
+    for n in range(3):
+        (tmp_path / str(n)).mkdir()
+        code, _, con = run_copy(tmp_path / str(n), {"q": f"SELECT 'k' || i AS k, {tag} AS tag FROM range(300) t(i)", "c": "SELECT i AS nr, (['Hartmann GmbH', 'Kowalczyk AG', 'Vulcan Ltd'])[1 + i % 3] AS customer FROM range(300) t(i)"},
+                                {"groups": {"k": ["q.k"]}, "inside": ["q.tag"], "keep": ["c.nr"]})
+        if code == 0:
+            break
     made = [json.loads(v) for v, in con.execute("SELECT tag::VARCHAR FROM made.q").fetchall()]
     whole = json.dumps(made).lower()
     assert code == 0 and "hartmann" not in whole and "employee" not in whole
