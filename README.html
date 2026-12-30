@@ -23,7 +23,7 @@
 <h2 id="install">Install</h2>
 <p><strong>As a command, with a fixed version</strong> (Python 3.12 or newer):</p>
 <pre><code>python3 -m venv ~/crosshire-profile-cli
-~/crosshire-profile-cli/bin/pip install &quot;crosshire-profile-cli @ git+https://github.com/darshanmeel/crosshire-profile-cli.git@v0.4.0&quot;
+~/crosshire-profile-cli/bin/pip install &quot;crosshire-profile-cli @ git+https://github.com/darshanmeel/crosshire-profile-cli.git@v0.4.1&quot;
 ~/crosshire-profile-cli/bin/crosshire-profile --version
 </code></pre>
 <ul>
@@ -221,6 +221,7 @@ $ python -m profiler profile postgres:shop --query &quot;days=SELECT day, sum(am
 <p>What <code>copy</code> does with a row:</p>
 <ul>
 <li><strong>Names, mails, phones, addresses and keys get new ones.</strong> The same key stays the same in every table, so joins hold. A column with the keys of another table is found by its values, also when it is called buyer or amount, and also when a few percent of its rows find no key. A key may be a number in one table and a text in the other, 1001 and &quot;1001&quot;. With &quot;01001&quot; the join is lost, and the command names it. A column that only looks like such a key is not joined: the command names it, with the <code>--link</code> to add.</li>
+<li><strong>Links between tables: found, named or passed on.</strong> Name one with <code>--link payments.payer=customers.customer_id</code>. Or find them once on a small part that holds whole customers, <code>profile small/ -o small.json</code>, look at them with <code>ask small.json relations</code>, and pass all of them on: <code>copy big/ -o copy/ --link small.json</code>. The command still looks for more in the big tables. A link counts when at least half of the rows find their key.</li>
 <li><strong>All dates of a person move by the same secret number of days</strong>, so the time between them stays. Birth dates move by a step of their own.</li>
 <li><strong>Times in number columns move too,</strong> whatever the column is called: seconds, milliseconds, microseconds or nanoseconds since 1970, when a time of the same row or the name of the column confirms it. When nothing does, the numbers stay, and the label asks for a decision.</li>
 <li><strong>The time of the day stays, to the last digit.</strong> Who has the real log finds the persons by it. <code>--hide seen_at</code> closes a column.</li>

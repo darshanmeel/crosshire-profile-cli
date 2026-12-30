@@ -63,11 +63,17 @@ def query(text):
 
 
 def link(text):
-    """orders.buyer=customers.id"""
+    """orders.buyer=customers.id, or a profile: all links between single columns that it found"""
+    if "=" not in text:
+        try:
+            between = json.loads(Path(text).read_text(encoding="utf-8"))["between"]
+            return [(tuple(x["from"]), tuple(x["to"])) for x in between if len(x["from"]) == len(x["to"]) == 2]
+        except (OSError, ValueError, KeyError, TypeError):
+            raise argparse.ArgumentTypeError("write table.column=table.key, or name a profile whose links to take")
     sides = [tuple(s.strip().rsplit(".", 1)) for s in text.split("=")]
     if len(sides) != 2 or any(len(s) != 2 or not all(s) for s in sides):
         raise argparse.ArgumentTypeError("write table.column=table.key")
-    return tuple(sides)
+    return [tuple(sides)]
 
 
 def arguments():
@@ -93,7 +99,7 @@ def arguments():
         c.add_argument("--temp", metavar="DIR", help="where the private temporary folder is made, for example on an encrypted disk")
 
     def linking(c):
-        c.add_argument("--link", type=link, action="append", default=[], metavar="T.COL=T.KEY", help="this column holds the keys of that table, whatever it is called; may be repeated")
+        c.add_argument("--link", type=link, action="extend", default=[], metavar="T.COL=T.KEY", help="this column holds the keys of that table; may be repeated. Or a profile: all links it found")
 
     def given(c):
         c.add_argument("--links", metavar="FILE", help="links.json: columns whose values must stay equal, also inside other texts, and columns and words to keep")

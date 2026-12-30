@@ -245,3 +245,14 @@ def test_orphans_do_not_end_a_join(tmp_path, capsys, child_type, share, warned):
         assert code == 0 and "WARNING" not in out and joined(tmp_path / "linked") == joined(src)
     else:
         assert "WARNING" not in out and joined(tmp_path / "copy") == joined(src) > 3000
+
+
+def test_links_of_a_small_profile_count_for_the_big_tables(tmp_path, capsys):
+    real = shop(tmp_path / "real", child="buyer", first=1, step=1)
+    assert run(capsys, "profile", real, "-o", tmp_path / "small.json", "--link", "orders.buyer=customers.kundennummer")[0] == 0
+    assert run(capsys, "copy", real, "-o", tmp_path / "copy", "--link", tmp_path / "small.json")[0] == 0
+    assert seen(tmp_path / "copy", "buyer")[0] == 1960
+    (tmp_path / "other.json").write_text("{}")
+    with pytest.raises(SystemExit):
+        run(capsys, "copy", real, "-o", tmp_path / "no", "--link", tmp_path / "other.json")
+    capsys.readouterr()

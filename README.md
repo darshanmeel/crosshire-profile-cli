@@ -25,7 +25,7 @@
 **As a command, with a fixed version** (Python 3.12 or newer):
 ```
 python3 -m venv ~/crosshire-profile-cli
-~/crosshire-profile-cli/bin/pip install "crosshire-profile-cli @ git+https://github.com/darshanmeel/crosshire-profile-cli.git@v0.4.0"
+~/crosshire-profile-cli/bin/pip install "crosshire-profile-cli @ git+https://github.com/darshanmeel/crosshire-profile-cli.git@v0.4.1"
 ~/crosshire-profile-cli/bin/crosshire-profile --version
 ```
 - **From a zip file:** on GitHub press **Code → Download ZIP**, unpack it, then `pip install ./crosshire-profile-cli-main`. The `.whl` file of a [release](https://github.com/darshanmeel/crosshire-profile-cli/releases) works the same way: `pip install <file>.whl`.
@@ -147,6 +147,7 @@ Take `make` first. Take `copy` only when made rows do not show the problem.
 
 What `copy` does with a row:
 - **Names, mails, phones, addresses and keys get new ones.** The same key stays the same in every table, so joins hold. A column with the keys of another table is found by its values, also when it is called buyer or amount, and also when a few percent of its rows find no key. A key may be a number in one table and a text in the other, 1001 and "1001". With "01001" the join is lost, and the command names it. A column that only looks like such a key is not joined: the command names it, with the `--link` to add.
+- **Links between tables: found, named or passed on.** Name one with `--link payments.payer=customers.customer_id`. Or find them once on a small part that holds whole customers, `profile small/ -o small.json`, look at them with `ask small.json relations`, and pass all of them on: `copy big/ -o copy/ --link small.json`. The command still looks for more in the big tables. A link counts when at least half of the rows find their key.
 - **All dates of a person move by the same secret number of days**, so the time between them stays. Birth dates move by a step of their own.
 - **Times in number columns move too,** whatever the column is called: seconds, milliseconds, microseconds or nanoseconds since 1970, when a time of the same row or the name of the column confirms it. When nothing does, the numbers stay, and the label asks for a decision.
 - **The time of the day stays, to the last digit.** Who has the real log finds the persons by it. `--hide seen_at` closes a column.
