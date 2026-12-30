@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "crosshire-profile-cli"
+dynamic = ["version"]
+description = "Profiles your tables and makes new rows that behave like them, for AI agents and tests"
+readme = "README.md"
+license = "MIT OR Apache-2.0"
+license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
+requires-python = ">=3.12"
+dependencies = ["duckdb>=2.0.1,<3", "numpy", "pyarrow"]
+
+[project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.2"]
+snowflake = ["snowflake-connector-python[pandas]>=3.12"]
+databricks = ["databricks-sql-connector[pyarrow]>=4", "databricks-sdk"]
+dbt = ["pyyaml"]
+
+[project.scripts]
+crosshire-profile = "profiler.__main__:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "profiler.__version__"}
+
+[tool.setuptools]
+packages = ["profiler"]

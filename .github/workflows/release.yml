@@ -1,0 +1,64 @@
+# A push to main: build the package, install it in an empty environment, try it once (about two minutes).
+# A tag v1.2.3: the same, then every test on Python 3.12 and 3.14, and only then the release with the package.
+name: package
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12"}
+      - name: The tag is the version of the code
+        if: github.ref_type == 'tag'
+        run: grep -qx "__version__ = \"${GITHUB_REF_NAME#v}\"" profiler/__init__.py
+      - run: python -m pip install -q build && python -m build
+      - name: Install it in an empty environment, away from the code, and use it
+        run: |
+          python -m venv /tmp/clean && /tmp/clean/bin/pip install -q dist/*.whl
+          /tmp/clean/bin/python examples/make_shop.py -o /tmp/shop --times 0.5
+          cd /tmp && clean/bin/crosshire-profile --version
+          clean/bin/crosshire-profile run shop -o made --anonymize --json > result.json
+          clean/bin/python -c "import json; r = json.load(open('result.json')); assert r['ok'] and r['anonymised'] and r['checked'], r; print(r['label']['state'])"
+      - uses: actions/upload-artifact@v7
+        with: {name: package, path: dist/}
+  tests:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        python: ["3.12", "3.14"]
+        part: [0, 1, 2, 3]
+    services:
+      postgres:
+        image: postgres:16
+        env: {POSTGRES_HOST_AUTH_METHOD: trust}
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      PROFILE_TEST_POSTGRES: postgresql://postgres@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "${{ matrix.python }}", cache: pip, cache-dependency-path: requirements*.txt}
+      - run: pip install -q -r requirements-dev.txt
+      - name: Every fourth test file
+        run: python -m pytest -q $(ls tests/test_*.py | awk 'NR % 4 == ${{ matrix.part }}')
+  release:
+    if: github.ref_type == 'tag'
+    needs: [package, tests]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: package, path: dist}
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Crosshire Profile CLI ${GITHUB_REF_NAME#v}" --generate-notes
+        env: {GH_TOKEN: "${{ github.token }}"}

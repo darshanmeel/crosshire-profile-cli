@@ -1,0 +1,12 @@
+# local only: environments, results, real data, connections
+.venv/
+__pycache__/
+/out/
+/reviews/
+/data/
+*.duckdb.wal
+.env*
+connections*.y*ml
+settings.json
+*.egg-info/
+/build/

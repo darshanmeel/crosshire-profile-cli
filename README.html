@@ -1,0 +1,365 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Crosshire Profile CLI</title><style>:root{color-scheme:light dark;--bg:#f6f4ef;--fg:#1d1b16;--muted:#5f5a4e;--line:#d9d5cc;--accent:#8a4b12}@media(prefers-color-scheme:dark){:root{--bg:#12110d;--fg:#f4ead6;--muted:#b8ad94;--line:#3a3529;--accent:#f4b87c}}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}main{max-width:980px;margin:0 auto;padding:40px 20px 64px}h1{font:400 2.2rem/1.2 Georgia,serif;margin:0 0 6px}h2{font:400 1.6rem/1.25 Georgia,serif;margin:48px 0 8px}h3{margin:28px 0 6px}a{color:var(--accent)}img{display:block;max-width:100%;height:auto;border:1px solid var(--line);border-radius:10px;box-sizing:border-box}pre{background:color-mix(in srgb,var(--fg) 6%,transparent);padding:12px 14px;border-radius:8px;overflow:auto;font-size:14px}code{font-family:ui-monospace,"Noto Sans Mono",monospace;overflow-wrap:anywhere}pre code{overflow-wrap:normal}blockquote{margin:18px 0;padding:2px 16px;border-left:4px solid var(--accent)}.t{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;padding:8px 14px 8px 0;border-bottom:1px solid var(--line)}li{margin:4px 0}</style></head><body><main>
+<h1 id="crosshire-profile-cli">Crosshire Profile CLI</h1>
+<p><strong>Give an AI agent data it can work with, without showing it the real rows.</strong> Crosshire Profile measures your tables, writes down what is in them, and makes new rows that behave like them. SQL and code written on the new rows run unchanged on the real tables: names and types are the same.</p>
+<p><strong>Three things it can do</strong></p>
+<ul>
+<li><strong>Measure:</strong> a profile of your tables, with real values or without.</li>
+<li><strong>Make rows:</strong> any number of new rows that behave like yours.</li>
+<li><strong>Copy with links kept:</strong> every row anonymised, and the same id or name gets the same new value in every table, also inside tags, paths and JSON. So a query still finds its session, its job and its file: <a href="#made-rows-or-a-copy"><code>copy --links</code></a>. Tried on example records only, so keep such a copy in-house for now.</li>
+</ul>
+<pre><code> where the real data is                     |  anywhere, once the label says ANONYMISED AND CHECKED
+                                            |
+ real tables --&gt; profile --anonymize -------|--&gt; profile.json --&gt; make --------------&gt; made rows
+   ^    |                                   |         |
+   |    +------&gt; copy --&gt; the copy, one     |         |
+   |                      row for each row  |         |
+   |                                        |         +--------&gt; ask, show, agent --&gt; SQL, code, rules
+   |                                        |                                               |
+   +---------------------- the same SQL and code run on the real tables &lt;-------------------+
+</code></pre>
+<blockquote>
+<p><strong>Beta.</strong> Tested on a few datasets in finance and life sciences, not widely tested yet. <a href="#what-the-check-can-miss">What the check can miss</a> and <a href="#databases">which databases it ran on</a> stand below. Read a profile before you hand it out.</p>
+</blockquote>
+<h2 id="install">Install</h2>
+<p><strong>As a command, with a fixed version</strong> (Python 3.12 or newer):</p>
+<pre><code>python3 -m venv ~/crosshire-profile-cli
+~/crosshire-profile-cli/bin/pip install &quot;crosshire-profile-cli @ git+https://github.com/darshanmeel/crosshire-profile-cli.git@v0.4.0&quot;
+~/crosshire-profile-cli/bin/crosshire-profile --version
+</code></pre>
+<ul>
+<li><strong>From a zip file:</strong> on GitHub press <strong>Code → Download ZIP</strong>, unpack it, then <code>pip install ./crosshire-profile-cli-main</code>. The <code>.whl</code> file of a <a href="https://github.com/darshanmeel/crosshire-profile-cli/releases">release</a> works the same way: <code>pip install &lt;file&gt;.whl</code>.</li>
+<li><strong>With the browser pages:</strong> install <a href="https://github.com/darshanmeel/crosshire-profile">crosshire-profile</a>, it brings this command along.</li>
+<li><strong>For a database</strong> name it in brackets: <code>crosshire-profile-cli[snowflake] @ git+…</code>. There are <code>postgres</code>, <code>snowflake</code>, <code>databricks</code> and <code>dbt</code>.</li>
+<li><strong>In another program:</strong> add the line in quotes above to its <code>requirements.txt</code>, then call the command with <code>--json</code>. Do not import the code. If your versions of DuckDB or pyarrow do not fit, give the command an environment of its own.</li>
+</ul>
+<h2 id="try-it-on-example-data">Try it on example data</h2>
+<p>In a clone of this repo:</p>
+<pre><code>python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+bash examples/try.sh
+</code></pre>
+<p><code>try.sh</code> takes about two minutes. It makes the tables of an example shop, runs everything on it with <code>--anonymize</code>, and compares one query on real and made rows. It writes only below <code>out/try</code>.</p>
+<p>The commands below need the environment: <code>source .venv/bin/activate</code>. They use the same example shop:</p>
+<pre><code>python examples/make_shop.py -o data --times 0.5
+</code></pre>
+<h2 id="in-the-browser">In the browser</h2>
+<p>The UI is a repo of its own, <a href="https://github.com/darshanmeel/crosshire-profile">crosshire-profile</a>. It installs this command and starts it: load, profile, make and check with the mouse.</p>
+<h2 id="the-three-commands">The three commands</h2>
+<p><strong>1. <code>profile</code>: only the profile</strong></p>
+<pre><code>$ python -m profiler profile data/ -o shop.profile.json
+shop.profile.json: 8 tables, 198,278 rows.
+NOT ANONYMISED: real values inside. Do not pass it on.
+</code></pre>
+<p><strong>2. <code>make</code>: only the rows, from the profile</strong></p>
+<pre><code>$ python -m profiler make shop.profile.json -o made/
+made/: customers 5,000, products 1,000, newsletter 3,000, orders 30,000, order_lines 102,453, payments 30,812, shipments 22,013, support_tickets 4,000 made rows.
+NOT ANONYMISED: real values inside. Do not pass it on.
+</code></pre>
+<p><strong>3. <code>run</code>: 1 and then 2 in one go. With <code>--anonymize</code> no real value is meant to be left</strong>, and the check says whether that is so:</p>
+<pre><code>$ python -m profiler run data/ -o shop/ --anonymize
+shop/profile.json: 8 tables, 196,000 rows.
+ANONYMISED AND CHECKED: no real value found again. …
+Real texts of these columns stand in the file, read through them: customers.city, customers.country, …
+28 things were left out, they are listed in the file. This is not formal differential privacy.
+
+shop/made: customers 5,000, products 1,000, newsletter 3,000, orders 30,000, order_lines 100,000, payments 31,000, shipments 22,000, support_tickets 4,000 made rows.
+ANONYMISED AND CHECKED: no real value found again. …
+</code></pre>
+<p><code>--anonymize</code> belongs to <code>profile</code> and <code>run</code>. <code>make</code> and <code>run</code> also take <code>--times 2</code>, <code>--rows 1000000</code>, <code>--seed 1</code> and <code>--format csv</code>.</p>
+<p><strong><code>copy</code>: one new row for each real row</strong></p>
+<pre><code>$ python -m profiler copy data/ -o copy/ --profile shop.profile.json
+copy/: one row for each real row, names and keys replaced.
+</code></pre>
+<p>A source is a CSV, JSON or Parquet file, a folder of them, <code>file.duckdb[:schema.table]</code>, or a <a href="#databases">database</a>. No command writes over a source or into a folder that holds tables already: take a new folder behind <code>-o</code>.</p>
+<h2 id="call-it-from-an-ai-agent-or-a-process">Call it from an AI agent or a process</h2>
+<p><strong><code>--json</code> gives one JSON object on stdout, everything else goes to stderr, and nothing is ever asked.</strong> The command <code>crosshire-profile</code> is the same as <code>python -m profiler</code>.</p>
+<pre><code>$ crosshire-profile profile shop.db --tables customers,orders --limit 1000 -o s.json --anonymize --json 2&gt;/dev/null
+{&quot;contract&quot;: 1, &quot;command&quot;: &quot;profile&quot;, &quot;ok&quot;: true, &quot;exit_code&quot;: 0, &quot;anonymised&quot;: true, &quot;checked&quot;: true,
+ &quot;may_be_shared&quot;: true, &quot;label&quot;: {&quot;state&quot;: &quot;ANONYMISED AND CHECKED&quot;, …}, &quot;output&quot;: &quot;s.json&quot;,
+ &quot;tables&quot;: {&quot;customers&quot;: 1000, &quot;orders&quot;: 1000}, …}
+$ crosshire-profile ask s.json &quot;column orders.total&quot; --json
+{&quot;contract&quot;: 1, &quot;command&quot;: &quot;ask&quot;, &quot;ok&quot;: true, &quot;title&quot;: &quot;orders.total&quot;, &quot;lines&quot;: [&quot;type: DECIMAL(12,2), kind amount, …
+</code></pre>
+<div class="t"><table>
+<thead>
+<tr>
+<th>Exit code</th>
+<th>Means</th>
+<th>Do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>done</td>
+<td>read <code>may_be_shared</code> before you pass anything on</td>
+</tr>
+<tr>
+<td>1</td>
+<td>failed: a file or database could not be read, or does not exist</td>
+<td>read <code>error</code></td>
+</tr>
+<tr>
+<td>2</td>
+<td>wrong call</td>
+<td>change the call as <code>error</code> says</td>
+</tr>
+<tr>
+<td>3</td>
+<td>a check was not passed</td>
+<td>do not pass the output on</td>
+</tr>
+<tr>
+<td>4</td>
+<td>a copy keeps numbers that can belong to persons, or that can be times</td>
+<td>decide with <code>--hide</code>, <code>--keep</code> or <code>--link</code></td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><code>--dry-run</code> says what would be read and written, for a database with the SQL, and does neither.</li>
+<li>With <code>--json</code>, an output with real values must be asked for: <code>--real</code>. Else the call ends with 2.</li>
+<li><strong>Fields of every answer:</strong> <code>contract</code>, <code>command</code>, <code>ok</code>, <code>exit_code</code>, and <code>error</code> when something went wrong.</li>
+<li><strong>Fields of an output:</strong> <code>output</code>, <code>anonymised</code>, <code>checked</code>, <code>may_be_shared</code>, <code>label</code> with <code>state</code>, <code>what</code>, <code>text</code> and <code>found</code> (places and numbers, never a value), and <code>warnings</code>. With <code>--dry-run</code>: <code>would_read</code>, <code>would_write</code>.</li>
+<li><strong>For a copy <code>may_be_shared</code> is always false:</strong> each row still belongs to a real person, so a person decides.</li>
+<li><code>contract</code> is 1. New fields may come at any time, so ignore what you do not know. It grows only when a field goes away or changes its meaning.</li>
+</ul>
+<h2 id="databases">Databases</h2>
+<p><strong>By the name of a connection that this machine knows already. Never a password on the command line.</strong></p>
+<div class="t"><table>
+<thead>
+<tr>
+<th>Source</th>
+<th>Connection comes from</th>
+<th>Ran on</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sqlite:shop.db</code>, <code>shop.duckdb</code></td>
+<td>the file</td>
+<td>SQLite, DuckDB</td>
+</tr>
+<tr>
+<td><code>postgres:shop/public</code></td>
+<td><code>pg_service.conf</code></td>
+<td>not run yet</td>
+</tr>
+<tr>
+<td><code>env:SHOP_ADDRESS/public</code></td>
+<td>a variable that holds <code>postgresql://…</code></td>
+<td>Postgres 16 in a container, example tables</td>
+</tr>
+<tr>
+<td><code>snowflake:shop/DB.SCHEMA</code></td>
+<td><code>connections.toml</code></td>
+<td>not run yet, only against a driver that plays it</td>
+</tr>
+<tr>
+<td><code>databricks:shop/catalog.schema</code></td>
+<td><code>.databrickscfg</code> and a SQL warehouse</td>
+<td>not run yet, only against a driver that plays it</td>
+</tr>
+<tr>
+<td><code>dbt:shop.prod/schema</code></td>
+<td><code>profiles.yml</code> of dbt, for the three above</td>
+<td>not run yet</td>
+</tr>
+</tbody>
+</table></div>
+<pre><code>$ python -m profiler connections                         # the names, nothing is contacted
+$ python -m profiler tables postgres:shop/public         # tables and rows
+$ python -m profiler run postgres:shop/public --tables customers,orders --limit 200000 -o shop/ --anonymize
+$ python -m profiler profile postgres:shop --query &quot;days=SELECT day, sum(amount) AS amount FROM orders GROUP BY 1&quot; -o days.json --anonymize
+</code></pre>
+<p><strong>The rows leave the database once.</strong> They go into a private folder of this computer, are measured there, and are deleted at the end, also after an error. So run it only where the real rows may be.</p>
+<ul>
+<li><strong>The folder</strong> is in the temporary folder of the system. <code>--temp /path</code> puts it elsewhere, for example on an encrypted disk. After <code>kill -9</code> the next start with the same <code>--temp</code> (or again without it) deletes it.</li>
+<li><strong>Only SELECT is sent.</strong> Postgres, SQLite and DuckDB are opened read only. <strong>For Snowflake and Databricks the real protection is a role that may only read</strong>, because they have no such session.</li>
+<li><strong>Above 5 million rows it stops</strong> and asks for <code>--yes</code>, <code>--tables</code> or <code>--limit</code>. <code>--limit 200000</code> takes about so many random rows of each bigger table, with all rows they belong to. The label says so.</li>
+<li>Each database needs its package, see <a href="#install">Install</a>.</li>
+</ul>
+<h2 id="made-rows-or-a-copy">Made rows or a copy?</h2>
+<div class="t"><table>
+<thead>
+<tr>
+<th></th>
+<th><code>make</code></th>
+<th><code>copy</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Comes from</td>
+<td>the profile alone</td>
+<td>each real row</td>
+</tr>
+<tr>
+<td>Number of rows</td>
+<td>any</td>
+<td>the same as the real tables</td>
+</tr>
+<tr>
+<td>Good for</td>
+<td>tests, demos, load tests, code for an AI agent</td>
+<td>errors that hang on single real cases, exact joins; with <code>--links</code> also records of platforms, so that an AI agent can search them for links; exact sums only with <code>--exact-amounts</code></td>
+</tr>
+<tr>
+<td>What is lost</td>
+<td>rare cases, patterns the profile has no rule for</td>
+<td>rare words, names, real dates</td>
+</tr>
+<tr>
+<td>Privacy</td>
+<td>no row stands for a real person</td>
+<td><strong>weaker:</strong> each row still belongs to a real person, and by law such data usually stays personal data</td>
+</tr>
+</tbody>
+</table></div>
+<p>Take <code>make</code> first. Take <code>copy</code> only when made rows do not show the problem.</p>
+<p><strong>Do not use <code>copy</code> for data that leaves the place, for now.</strong> Its search for customer numbers under other names is not proven.</p>
+<p>What <code>copy</code> does with a row:</p>
+<ul>
+<li><strong>Names, mails, phones, addresses and keys get new ones.</strong> The same key stays the same in every table, so joins hold. A column with the keys of another table is found by its values, also when it is called buyer or amount, and also when a few percent of its rows find no key. A key may be a number in one table and a text in the other, 1001 and &quot;1001&quot;. With &quot;01001&quot; the join is lost, and the command names it. A column that only looks like such a key is not joined: the command names it, with the <code>--link</code> to add.</li>
+<li><strong>All dates of a person move by the same secret number of days</strong>, so the time between them stays. Birth dates move by a step of their own.</li>
+<li><strong>Times in number columns move too,</strong> whatever the column is called: seconds, milliseconds, microseconds or nanoseconds since 1970, when a time of the same row or the name of the column confirms it. When nothing does, the numbers stay, and the label asks for a decision.</li>
+<li><strong>The time of the day stays, to the last digit.</strong> Who has the real log finds the persons by it. <code>--hide seen_at</code> closes a column.</li>
+<li><strong>Words stay only where the closed profile shows them too.</strong> Rare ones become <code>country_other</code>.</li>
+<li><strong>Amounts stay, salaries too.</strong> Persons who stand out by them get a secret factor on all their amounts, so totals change, sometimes by a lot; <code>--exact-amounts</code> leaves them. One known fee or price of such a person gives the factor away. <code>--hide salary</code> closes a column.</li>
+</ul>
+<p><strong><code>copy --links</code>: relations you know already survive, and each one is counted before and after</strong>, for records of platforms such as query history and pipeline runs. Tried with example records only, not with real ones yet. Name the relations in a file, <code>links.json</code>:</p>
+<pre><code class="language-json">{&quot;groups&quot;: {&quot;query id&quot;: [&quot;queries.QUERY_ID&quot;, &quot;steps.query_id&quot;], &quot;pipeline&quot;: [&quot;runs.pipeline&quot;, &quot;steps.pipeline&quot;]},
+ &quot;inside&quot;: [&quot;queries.QUERY_TAG&quot;, &quot;steps.path&quot;],
+ &quot;keep&quot;:   [&quot;steps.status&quot;, &quot;steps.duration_ms&quot;],
+ &quot;words&quot;:  [&quot;adf&quot;, &quot;succeeded&quot;, &quot;snowsql&quot;]}
+</code></pre>
+<pre><code>$ python -m profiler copy records/ -o copy/ --links links.json
+</code></pre>
+<p><code>steps.query_id</code> is the column <code>query_id</code> of <code>steps.parquet</code>: the table is the name of the file without its ending.</p>
+<ul>
+<li><strong>groups:</strong> a value gets one new value in all these columns, whatever their types, and in the texts of <code>inside</code>. Names change word by word: <code>orders_load</code> and <code>orders</code> still share a word. <code>ordersLoad</code> and <code>ORDERSLOAD</code> stay a pair, and so do an id in capitals and in small letters.</li>
+<li><strong>inside:</strong> text columns that hold such values among other words: tags, SQL, paths, URLs, messages, JSON. <code>M%C3%BCller</code> and <code>M\u00fcller</code> count as <code>Müller</code>. A free text that no list names becomes invented words, and its links are gone; the command names these columns.</li>
+<li><strong>keep, words:</strong> what belongs to the systems. In the columns of <code>inside</code>, names of columns stay by themselves, and SQL words stay in statements, where they are keywords. In quotes and comments they are values, so <code>'GRANT'</code> changes. Outside of statements only small words such as <code>from</code>, <code>date</code> or <code>table</code> stay. A word that is part of a name changes everywhere: with a user <code>MAX</code>, the <code>MAX</code> in a statement changes too. For this the column of the names has to be in a group or have a name such as <code>user_name</code>, <code>operator</code> or <code>created_by</code>. Every other word there becomes invented, keys of JSON too.</li>
+<li><strong>Numbers:</strong> exact in number columns, except ids. In texts, digits get new ones; in JSON, numbers of up to four digits stay and longer ones get new digits, unless the column is in <code>keep</code>.</li>
+<li><strong>All times move by the same number of weeks,</strong> also times in number columns, and inside such texts the dates written as <code>2026-10-01</code>, <code>20261001</code>, <code>01.10.2026</code> or <code>year=2026/month=10/day=01</code>. Other forms there, such as <code>03/02/2026</code>, <code>2026-03</code> or seconds since 1970, get other digits and no longer fit: the command names the columns. Birth dates move by a number of their own.</li>
+<li><strong>The command counts the matches before and after,</strong> between the columns of a group and from a group into each text of <code>inside</code>, and ends with 3 when one is lost. Of more than 200,000 texts it counts a part.</li>
+<li><strong>Weaker than a copy without it:</strong> one known real time gives all of them, and a frequent name can be guessed by its share. A word in <code>words</code> is not looked for by the check. Real values in a column of <code>keep</code>, such as a row number, are named in the label as kept on your word and are no finding; names, mails and other personal values there still are. The label says all of this.</li>
+<li>MAP and STRUCT columns become JSON texts. Tables and columns keep their names.</li>
+<li><code>check copy/ --copy --source records/ --links links.json</code> compares values and links again, with the same exit codes.</li>
+</ul>
+<h2 id="what-the-label-says">What the label says</h2>
+<p>Every output carries a label: on the screen, in the profile, and in <code>LABEL.txt</code> beside rows. It comes from a check of the finished output, never from the flag.</p>
+<div class="t"><table>
+<thead>
+<tr>
+<th>Label</th>
+<th>Means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>NOT ANONYMISED</strong></td>
+<td>made without <code>--anonymize</code>: real values can be inside. Do not pass it on</td>
+</tr>
+<tr>
+<td><strong>ANONYMISED AND CHECKED</strong></td>
+<td>compared with the real tables, and no real value was found again beyond chance</td>
+</tr>
+<tr>
+<td><strong>ANONYMISED, BUT THE CHECK FOUND SOMETHING</strong></td>
+<td>names the columns and how many values, never a value. Do not pass it on</td>
+</tr>
+<tr>
+<td><strong>ANONYMISED, BUT SOME COLUMNS NEED A DECISION</strong></td>
+<td>a copy keeps numbers that can be amounts or numbers of persons, or times since 1970. Make it again with <code>--hide</code>, <code>--keep</code> or <code>--link orders.buyer=customers.id</code>. Exit code 4</td>
+</tr>
+<tr>
+<td><strong>NOT PROVEN</strong></td>
+<td>not compared with the real tables, or a profile that was changed afterwards</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>make</code> alone does not see the real tables, so rows from an anonymised profile are NOT PROVEN until they are compared:</p>
+<pre><code>$ python -m profiler make shop/profile.json -o more/ --times 2
+NOT PROVEN: checked without the source. …
+$ python -m profiler check more/ --source data/ --profile shop.profile.json
+ANONYMISED AND CHECKED: no real value found again. …
+</code></pre>
+<p><code>--profile</code> with the open profile saves measuring the real tables again. Without it the check takes longer.</p>
+<h2 id="what-the-check-can-miss">What the check can miss</h2>
+<p><strong>Read the closed profile once before you hand it out</strong> (<code>show</code>), and close a column with <code>--hide</code> when in doubt. This is not formal differential privacy, and no promise about the law. The check does not see:</p>
+<ul>
+<li><strong>What somebody knows already:</strong> a fixed fee, a rare event or the day of one big order can still point to a customer.</li>
+<li><strong>An unusual surname in a neutral column</strong> of the profile, also inside a longer value such as the name of a contract.</li>
+<li><strong>Names inside rows</strong> that have fewer than 4 letters, that are also a word of a value that may be shown, that are frequent values themselves, or that the real tables mostly write in lower case in free text.</li>
+<li><strong>A single hit that chance explains as well.</strong></li>
+<li><strong>A wrong source.</strong> The label says which tables it was compared with and about how many rows they have: look whether these are the right ones.</li>
+<li><strong>A file that is exchanged later,</strong> until you run <code>check</code> again: <code>LABEL.txt</code> holds the checksums of the files it was written for. Keep it with them: rows without it are NOT PROVEN, because they could be a copy.</li>
+<li><strong>In a copy:</strong> account numbers of 4 or 5 digits in a column called amount, and times of the day. The label names the columns. With <code>--links</code>, a name that is also an SQL word, stands in a statement outside of quotes and comments, and is in no column of names.</li>
+</ul>
+<h2 id="use-the-profile">Use the profile</h2>
+<p><strong><code>ask</code>: short answers, for people and agents</strong></p>
+<pre><code>$ python -m profiler ask shop/profile.json &quot;rules orders sum&quot;
+6 rules of orders of the sort sum, strongest first
+[orders] discount = goods_total * discount_rate (up to 0.0051 apart)  (100 % of 30,000 rows)
+[orders] total = goods_total + shipping_fee + tax - discount (up to 0.0051 apart)  (100 % of 30,000 rows)
+[orders] tax = goods_total * tax_rate + shipping_fee * tax_rate - discount * tax_rate (up to 0.0051 apart)  (100 % of 30,000 rows)
+[orders, order_lines] orders.goods_total is the sum of order_lines.line_total over its rows  (100 % of 30,000 rows)
+…
+</code></pre>
+<p><strong><code>show</code>: a page to read. <code>agent</code>: a folder for an AI agent, only from ANONYMISED AND CHECKED</strong></p>
+<pre><code>$ python -m profiler show shop/profile.json -o shop.html
+shop.html: open it in a browser. ANONYMISED AND CHECKED.
+$ python -m profiler agent shop/profile.json -o for-agent/
+for-agent/: profile.json, README.md, schema.sql. The agent begins with README.md.
+</code></pre>
+<p><strong><code>check --made</code>: how alike made rows and real tables are.</strong> It ends with exit code 3 when a column, rule or join is clearly different, as here:</p>
+<pre><code>$ python -m profiler check data/ --made shop/made -o check.html
+No real value or row found again. Alike: differs, 42 of 763 comparisons differ.
+  differs: payments: sorted by payment_id, paid_at never goes back (real 100 %, made 50 %)
+…
+</code></pre>
+<p><strong>Close an open profile later, without the tables.</strong> It stays NOT PROVEN until <code>check</code> compares it:</p>
+<pre><code>$ python -m profiler profile shop.profile.json --anonymize -o closed.profile.json
+closed.profile.json: closed from shop.profile.json, the real tables were not read again.
+</code></pre>
+<h2 id="how-good-it-is">How good it is</h2>
+<p>Measured on example data. <strong>Trust the profile more than the made rows.</strong></p>
+<div class="t"><table>
+<thead>
+<tr>
+<th></th>
+<th>Shop</th>
+<th>Clinics</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Rules an agent wrote from the closed profile alone that were true on the real tables</td>
+<td>73 of 76</td>
+<td>66 of 77</td>
+</tr>
+<tr>
+<td>Planted facts that hold in made rows</td>
+<td>94 of 97</td>
+<td>27 of 73</td>
+</tr>
+<tr>
+<td>Planted facts that hold in the copy</td>
+<td>87 of 97</td>
+<td>62 of 73</td>
+</tr>
+</tbody>
+</table></div>
+<p>The program was built with the shop in view. The clinics were new to it for the first row; the other two were measured after repairs that were tried on them.</p>
+<h2 id="good-to-know">Good to know</h2>
+<ul>
+<li>CSV files without a line of names: <code>--no-header</code>.</li>
+<li><code>--format csv</code> and <code>json</code> carry no types; <code>parquet</code> and <code>duckdb</code> keep them.</li>
+<li>A wide table takes time: 100 columns and 5,000 rows took 77 seconds on a busy computer.</li>
+</ul>
+<h2 id="contact">Contact</h2>
+<p>Darshan Singh, <a href="https://crosshire.ch">Crosshire</a> · darshansingh@crosshire.ch</p>
+<h2 id="licence">Licence</h2>
+<p><a href="LICENSE-MIT">MIT</a> or <a href="LICENSE-APACHE">Apache 2.0</a>, as you like.</p>
+</main></body></html>
