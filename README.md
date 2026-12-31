@@ -25,7 +25,7 @@
 **As a command, with a fixed version** (Python 3.12 or newer):
 ```
 python3 -m venv ~/crosshire-profile-cli
-~/crosshire-profile-cli/bin/pip install "crosshire-profile-cli @ git+https://github.com/darshanmeel/crosshire-profile-cli.git@v0.5.0"
+~/crosshire-profile-cli/bin/pip install "crosshire-profile-cli @ git+https://github.com/darshanmeel/crosshire-profile-cli.git@v0.6.0"
 ~/crosshire-profile-cli/bin/crosshire-profile --version
 ```
 - **From a zip file:** on GitHub press **Code → Download ZIP**, unpack it, then `pip install ./crosshire-profile-cli-main`. The `.whl` file of a [release](https://github.com/darshanmeel/crosshire-profile-cli/releases) works the same way: `pip install <file>.whl`.
@@ -76,7 +76,7 @@ ANONYMISED AND CHECKED: no real value found again. …
 ```
 `--anonymize` belongs to `profile` and `run`. `make` and `run` also take `--times 2`, `--rows 1000000`, `--seed 1` and `--format csv`.
 
-**`copy`: one new row for each real row**
+**`copy`: one new row for each real row, anonymised as far as it can by itself**
 ```
 $ python -m profiler copy data/ -o copy/ --profile shop.profile.json
 copy/: one row for each real row, names and keys replaced.
@@ -154,16 +154,27 @@ What `copy` does with a row:
 - **Words stay only where the closed profile shows them too.** Rare ones become `country_other`.
 - **Amounts stay, salaries too.** Persons who stand out by them get a secret factor on all their amounts, so totals change, sometimes by a lot; `--exact-amounts` leaves them. One known fee or price of such a person gives the factor away. `--hide salary` closes a column.
 
-**Less in the copy: four options**
+**It anonymises as much as it can by default.** Without any option, `copy` also does this:
+| By itself | Why | Leave it out |
+|---|---|---|
+| Ages and years of birth in steps of ten: 37 becomes 30. They stay numbers, so a program still reads them | an exact age together with a place often finds one person | `--keep age` |
+| At least 5 persons share the same age, gender, place, nationality and so on. Where fewer do, these values become empty; the rows stay, so joins and sums stay | together such columns tell who it is, also without a name | `--fine` |
+| A page to read and sign, `<out>-to-sign.html` beside the copy: what was done to each column, where real values stay, what is still a risk | a person decides, not the command | |
+
+- **It finds these columns by their names** (age, gender, city, nationality, marital status, occupation and more, also in German) in tables where a column tells the person. Read the page: a column with another name is not found.
+- **A column that would empty more than a tenth of the rows is not counted,** and the command names it. Then `--hide` it, make it coarser, or name it in `--by`.
+- **Not with `--links`:** records of a platform stay as they are.
+- `--fine` turns the first two off, for example when a program must see exact ages. Use the same options for `check copy/ --copy --source data/`.
+
+**Even less in the copy: four options**
 ```
 $ python -m profiler copy data/ -o copy/ --only customer_id,age,postcode,gender,amount \
-    --band age=10 --band postcode=2 --k 5 --by age,postcode,gender --report sign.html
+    --band age=20 --band postcode=2 --k 10 --by age,postcode,gender
 ```
-- **`--only`:** these columns and no others. A column that somebody adds to the table later stays out by itself. The others are read, not written: the check still knows the names in them.
-- **`--band`:** coarser values. `age=10` gives `30 to 39`, `postcode=2` gives `80…`, `birth_date=year` gives `year 1984`, `birth_date=10` gives `1980 to 1989`.
-- **`--k 5 --by age,postcode,gender`:** at least 5 persons share the same three values. Where fewer do, these values become empty; the rows stay, so joins and sums stay. Persons are counted, not rows; when no column tells the person, rows are counted and the command says so. It looks at these columns of one table only: another column can still tell who it is.
-- **`--report sign.html`:** one page for the person who lets the copy go: what was done to each column, where real values stay, what the check found, what is still a risk, and a place to sign. Keep it with the real data.
-- `check copy/ --copy --source data/` needs the same `--only`, `--band`, `--k` and `--by`.
+- **`--only`:** these columns and no others. **The strongest of all: what is not in the copy cannot tell anything.** Only you know which columns are needed, so it is not done by itself. A column that somebody adds to the table later stays out. The others are read, not written: the check still knows the names in them.
+- **`--band`:** coarser values as words. `age=20` gives `20 to 39`, `postcode=2` gives `80…`, `birth_date=year` gives `year 1984`, `birth_date=10` gives `1980 to 1989`.
+- **`--k 10 --by age,postcode,gender`:** your own number of persons and your own columns, instead of those found by themselves. Persons are counted, not rows; when no column tells the person, rows are counted and the command says so. It looks at these columns of one table only: another column can still tell who it is.
+- **`--report sign.html`:** another place for the page. Keep it with the real data, never with the copy.
 
 **With or without `--links`?** Only tables: leave it out, `copy` finds the keys itself and the tables still join. Ids or names inside JSON, paths or messages: use it. Without it such a text becomes filler words.
 

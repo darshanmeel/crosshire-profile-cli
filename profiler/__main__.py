@@ -118,6 +118,7 @@ def arguments():
         c.add_argument("--band", type=band, action="append", default=[], metavar="COL=N", help=say("coarser: age=10 gives 30 to 39, postcode=2 80…, birth_date=year"))
         c.add_argument("--k", type=int, metavar="N", help=say("at least N persons share the same values of --by, else these are emptied"))
         c.add_argument("--by", type=names, default=[], metavar="COL,…", help=say("columns of one table that could tell who it is: age,gender"))
+        c.add_argument("--fine", action="store_true", help=say("leave ages exact, and empty nothing where few persons are alike"))
 
     def real(c):
         c.add_argument("--real", action="store_true", help="with --json: yes, the output may hold real values")
@@ -174,7 +175,7 @@ def arguments():
     c.add_argument("--profile", help="an open profile of the real tables, saves measuring them again")
     linking(c)
     c.add_argument("--keep", type=names, default=[], metavar="COL,…", help="for a copy: these numbers are no numbers of persons, they may stay")
-    c.add_argument("--copy", action="store_true", help="the made tables are an anonymised copy, one row for one row; repeat its --only, --band, --k and --by")
+    c.add_argument("--copy", action="store_true", help="the made tables are an anonymised copy, one row for one row; repeat its --only, --band, --k, --by and --fine")
     given(c)
     coarser(c, brief=True)
     c.add_argument("-o", "--out", help="check.html, or check.json")
@@ -193,7 +194,7 @@ def arguments():
     linking(c)
     given(c)
     coarser(c)
-    c.add_argument("--report", metavar="FILE", help="a page to read and sign: each column, the check, the risks")
+    c.add_argument("--report", metavar="FILE", help="the page to read and sign (<out>-to-sign.html)")
     c.add_argument("--exact-amounts", action="store_true", help="no secret factor on the amounts of persons who stand out by them")
     c.add_argument("--format", choices=["parquet", "csv", "json", "duckdb"], default="parquet")
     c.add_argument("--no-header", action="store_true", help="the CSV files have no line with the names of the columns")
@@ -707,7 +708,7 @@ def check_output(a):
             raise Problem("--only, --band and --k belong to a copy and need the real tables: check <output> --copy --source <tables>.")
         given, keep = links_file(a, con, real)
         without = frozenset()
-        if less:
+        if less or real and what == "copy" and not given and not a.fine:
             real, open_, without, _ = with_less(a, con, real, given)
         else:
             open_ = measured(con, real, read_profile(a.profile) if a.profile else None, known_links(con, real, a.link)) if real else None
@@ -742,21 +743,27 @@ def groups_wanted(a):
 def with_less(a, con, views, given=None):
     """The tables as --band, --only and --k want them: (views, open profile, columns not written, what was done)."""
     from .check import measured
-    from .narrow import as_words, band as banded, crowded, left_out
+    from .narrow import ages, as_words, band as banded, crowded, crowded_by_itself, left_out
     groups_wanted(a)
+    alone = not a.fine and not given               # what is done without being asked. With --links the records of a platform must stay as they are
     if a.profile and a.band:
         raise Problem("--band changes the values before they are measured. Leave --profile out: the tables are then measured.")
     without = left_out(con, views, a.only)
     views, bands = banded(con, views, a.band)
+    exact = {}
+    if alone:
+        views, exact = ages(con, views, [*a.keep, *(".".join(x) for x in bands)])
     profile = read_profile(a.profile) if a.profile else None
     if profile and profile["anonymized"] and a.command == "copy":
         raise Problem("--profile must be the open profile of the same tables. Leave it out: the tables are then measured.")
     profile = as_words(measured(con, views, profile, known_links(con, views, a.link)), bands)
     kept = [*a.keep, *(".".join(x) for x in (given or {}).get("keep", ()))]
     known_columns(profile, kept)
-    done = {"bands": bands, "groups": None}
+    done = {"bands": bands | exact, "groups": []}
     if a.k:
         views, done["groups"] = crowded(con, views, profile, a.k, a.by, getattr(a, "hide", ()), kept, without)
+    elif alone:
+        views, done["groups"] = crowded_by_itself(con, views, profile, getattr(a, "hide", ()), kept, without)
     return views, profile, without, done
 
 
@@ -851,14 +858,15 @@ def do_copy(a):
     if not salt:
         raise Problem(f"The environment variable {a.salt_from} is empty. Put a long random text into it.")
     groups_wanted(a)
-    if a.report:
-        new_file(a.report, a.source)
-        if Path(a.out).resolve() in Path(a.report).resolve().parents:
-            raise Problem("--report names real columns and what was done to them. Write it outside of the folder that you pass on.")
+    place = Path(a.out).resolve()
+    a.report = a.report or str(Path(a.out).parent / f"{place.name}-to-sign.html")
+    new_file(a.report, a.source)
+    if Path(a.out).resolve() in Path(a.report).resolve().parents:
+        raise Problem("--report names real columns and what was done to them. Write it outside of the folder that you pass on.")
     if a.profile and a.link:
         raise Problem("--link belongs to the command that measures the tables. Leave --profile out, or make the profile again with --link.")
     if a.dry_run:
-        return dry_run(a, [a.out, *([a.report] if a.report else [])])
+        return dry_run(a, [a.out, a.report])
     con = connect(memory="1500MB")
     views = open_all(con, a.source, a.no_header, read=how_to_read(a))
     given, keep = links_file(a, con, views)
@@ -878,30 +886,31 @@ def do_copy(a):
     print("Weaker than made rows: each row still belongs to a real person, and by law such data usually stays personal data.")
     print("The codes can be made again with the same secret text: keep it with the real data." if a.salt_from else "The secret behind the codes was drawn now and is not stored: a second copy will have other codes.")
     code = finish_rows(a, a.out, "copy", con, views, profile, keep=keep, given=given, made=made, without=without)
-    if a.report:
-        from .pages import copy_page
-        rows = {t: con.execute(f"SELECT count(*) FROM {v}").fetchone()[0] for t, v in made.items()}
-        save(a.report, copy_page(a.label, ways, less["bands"], without, less["groups"], notes, rows))
-        a.result["report"] = str(a.report)
-        print(f"To read and sign: {a.report}")
+    from .pages import copy_page
+    rows = {t: con.execute(f"SELECT count(*) FROM {v}").fetchone()[0] for t, v in made.items()}
+    save(a.report, copy_page(a.label, ways, less["bands"], without, less["groups"], notes, rows))
+    a.result["report"] = str(a.report)
+    print(f"To read and sign: {a.report}")
     return (say_links(a, con, views, made, given) if given else 0) or code
 
 
 def say_less(con, made, without, less):
     """What --only, --band and --k did, and the groups counted again in the finished copy."""
     from .narrow import smallest
-    out, g = [], less["groups"]
+    out = []
     if without:
         out.append(f"Left out: {', '.join(sorted('.'.join(x) for x in without))}.")
     if less["bands"]:
-        out.append(f"Coarser: {', '.join('.'.join(x) for x in less['bands'])}.")
-    if g:
+        out.append(f"Coarser: {', '.join(f"{'.'.join(x)} ({size})" for x, size in less['bands'].items())}.")
+    for g in less["groups"]:
         least, groups = smallest(con, made[g["table"]], g["columns"])
         if least < g["k"] and g["rows"]:
             raise Problem(f"The finished copy has a group of {least} rows by {', '.join(g['columns'])}. Do not use it.")
         what = "persons" if g["persons_known"] else "rows, because no column of the tables tells the person"
         out.append(f"At least {g['k']} {what}, share the same {', '.join(g['columns'])} in {g['table']} ({number(groups)} groups). For this the values were emptied in {number(g['emptied'])} of {number(g['rows'])} rows."
                    .replace("persons,", "persons"))
+        if g["not_counted"]:
+            out.append(f"Not counted in these groups, because more than a tenth of the rows would lose values: {', '.join(g['not_counted'])} in {g['table']}. Such a column can still tell who it is: --hide it, make it coarser with --band, or name it in --by.")
     return out
 
 

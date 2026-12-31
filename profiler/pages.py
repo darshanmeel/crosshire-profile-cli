@@ -220,8 +220,9 @@ def copy_page(label, ways, bands, without, groups, notes, rows):
     if notes:
         body += "<h2>What to know</h2><ul>" + "".join(f"<li>{E(x)}</li>" for x in notes) + "</ul>"
     risks = ["Each row still belongs to a real person. By law such data usually stays personal data.", "Who knows a fact already, such as a fee or the day of one event, can still find a person by it."]
-    risks.append(f"The groups were counted by {', '.join(groups['columns'])} in {groups['table']} only. Another column, or the rows of another table, can still tell persons apart." if groups
-                 else "Small groups were not looked at: somebody can stand out by age, place and gender together. --k 5 --by age,postcode,gender takes care of it.")
+    risks += [f"The groups were counted by {', '.join(g['columns'])} in {g['table']} only. Another column, or the rows of another table, can still tell persons apart." for g in groups]
+    if not groups:
+        risks.append("Small groups were not looked at: somebody can stand out by age, place and gender together. --k 5 --by age,postcode,gender takes care of it.")
     body += "<h2>What stays a risk</h2><ul>" + "".join(f"<li>{E(x)}</li>" for x in risks) + "</ul>"
     body += "<h2>Decision</h2>" + grid(["Who gets it, and what for", "Until when", "Name", "Date and signature"], [["<br><br><br>"] * 4])
     return page("Anonymised copy: what was done", body)

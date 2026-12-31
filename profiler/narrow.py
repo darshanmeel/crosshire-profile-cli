@@ -9,6 +9,12 @@ from profiler.sources import SourceError, literal, quote
 
 ZIP = {"zip", "zipcode", "plz", "postcode", "postleitzahl"}
 SCHEMA = "narrow"
+STEP, PERSONS, MOST = 10, 5, .1                              # by itself: ages in tens, groups of 5 persons, at most 10 % of the rows emptied
+WHO = {"person", "customer", "client", "patient", "user", "member", "employee", "kunde", "kunden", "in", "years", "at"}
+# what tells a person apart when it is taken together, the most telling first
+TELLING = [{"age", "alter"}, {"gender", "sex", "geschlecht"}, {"birthyear", "geburtsjahr", "yob"}, ZIP, {"city", "town", "ort", "stadt"}, {"region", "state", "canton", "kanton", "bundesland"},
+           {"nationality", "citizenship", "nationalität", "staatsangehörigkeit"}, {"country", "land"}, {"marital", "familienstand"}, {"occupation", "profession", "beruf"},
+           {"education", "bildung"}, {"religion", "konfession"}, {"ethnicity", "race"}]
 
 
 def _columns(con, view):
@@ -76,6 +82,32 @@ def band(con, views, bands):
         swap = ", ".join(f"{sql} AS {quote(c)}" for (o, c), (_, sql) in done.items() if o == t)
         out[t] = _over(con, t, "band", f"SELECT * REPLACE ({swap}) FROM {views[t]}")
     return out, {k: size for k, (size, _) in done.items()}
+
+
+def _asked(name, table, names):
+    return any(n.lower() in (name.lower(), f"{table}.{name}".lower()) for n in names)
+
+
+def _telling(name):
+    """The place in TELLING, or None. birth_year counts as one word."""
+    w = [x.lower() for x in kinds.words(name)]
+    w += [a + b for a, b in zip(w, w[1:])] + [b + a for a, b in zip(w, w[1:]) if a == "year"]
+    return next((i for i, some in enumerate(TELLING) if some & set(w)), None)
+
+
+def ages(con, views, but=()):
+    """(views, {(table, column): "10"}): ages and years of birth in steps of ten, without being asked. 37 becomes 30: still a number, so that a program can read the copy."""
+    done, out = {}, dict(views)
+    for t, v in views.items():
+        for c, type_ in _columns(con, v):
+            exact = set(w.lower() for w in kinds.words(c)) - WHO in ({"age"}, {"alter"}) or _telling(c) == 2
+            if exact and _family(type_) == "number" and not _asked(c, t, but):
+                done[t, c] = str(STEP)
+        if mine := [c for x, c in done if x == t]:
+            types = dict(_columns(con, v))
+            swap = ", ".join(f"(floor({quote(c)} / {STEP}) * {STEP})::{types[c]} AS {quote(c)}" for c in mine)
+            out[t] = _over(con, t, "ages", f"SELECT * REPLACE ({swap}) FROM {v}")
+    return out, done
 
 
 def as_words(profile, banded):
@@ -150,4 +182,30 @@ def crowded(con, views, profile, k, names, hide=(), keep=(), without=frozenset()
             raise SourceError(f"--by {c}: the copy gives each person another value there. Make it coarser first, for example --band {c}={'year' if x['way'].startswith('moved') else 2}.")
     known = job["tables"][t]["root"] is not None
     view, emptied, rows = crowd(con, views[t], job["tables"][t]["sql"], t, columns, k)
-    return views | {t: view}, {"k": k, "table": t, "columns": columns, "emptied": emptied, "rows": rows, "persons_known": known}
+    return views | {t: view}, [{"k": k, "table": t, "columns": columns, "emptied": emptied, "rows": rows, "persons_known": known, "not_counted": []}]
+
+
+def _alone(con, rows, columns, k):
+    """The share of rows that stand in a group of fewer than k persons."""
+    groups = f"{SCHEMA}.tried"
+    _groups(con, rows, columns, groups)
+    return con.execute(f"SELECT coalesce(avg((g_.n < {k})::INT), 0) FROM ({rows}) v_ JOIN {groups} g_ ON {_same(columns)}").fetchone()[0]
+
+
+def crowded_by_itself(con, views, profile, hide=(), keep=(), without=frozenset(), k=PERSONS):
+    """As crowded, for each table of persons and the columns that usually tell them apart. A column that would empty too many rows is left out of the count and named."""
+    from profiler.anonymize import _job
+    job, out, done = _job(con, views, profile, b"", hide, keep, count=False), dict(views), []
+    for t, v in views.items():
+        cols, rows = job["cols"][t], job["tables"][t]["sql"]
+        found = sorted((i, c) for c, _ in _columns(con, v) if (i := _telling(c)) is not None and c in cols and (t, c) not in without and not _asked(c, t, [*hide, *keep])
+                       and cols[c]["way"] in ("kept", "category", "code") and not cols[c].get("hangs"))
+        if job["tables"][t]["root"] is None or len(found) < 2 or con.execute(f"SELECT count(DISTINCT person_) FROM ({rows})").fetchone()[0] < 2 * k:
+            continue
+        columns, not_counted = [], []
+        for _, c in found:
+            (columns if _alone(con, rows, [*columns, c], k) <= MOST else not_counted).append(c)
+        if len(columns) > 1:
+            out[t], emptied, all_rows = crowd(con, v, rows, t, columns, k)
+            done.append({"k": k, "table": t, "columns": columns, "emptied": emptied, "rows": all_rows, "persons_known": True, "not_counted": not_counted})
+    return out, done

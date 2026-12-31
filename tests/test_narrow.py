@@ -127,3 +127,48 @@ def test_wrong_calls_write_no_rows(shop, tmp_path, wrong):
         code = e.code
     assert code == 2
     assert not list(tmp_path.rglob("*.parquet"))
+
+
+# --- what happens without being asked ---
+
+def test_ages_in_tens_stay_numbers(con):
+    con.execute("CREATE TABLE more AS SELECT 37 AS customer_age, 1984 AS birth_year, 1984 AS geburtsjahr, 37 AS account_age_days, 37 AS page, 'x' AS age_group")
+    views, done = narrow.ages(con, {"more": "more"})
+    assert con.execute(f"FROM {views['more']}").fetchall() == [(30, 1980, 1980, 37, 37, "x")]
+    assert set(done) == {("more", "customer_age"), ("more", "birth_year"), ("more", "geburtsjahr")}
+    assert narrow.ages(con, {"people": "people"}, ["people.age"])[1] == {}
+
+
+def test_the_default_and_fine(shop, capsys):
+    out, con = shop / "plain", duckdb.connect()
+    assert main(["copy", str(shop / "real"), "-o", str(out)]) == 0
+    said = capsys.readouterr().out
+    assert "Coarser: customers.age (10)." in said and "At least 5 persons share the same age, gender in customers" in said
+    assert con.execute(f"SELECT count(*) FROM '{out}/customers.parquet' WHERE age % 10 <> 0").fetchone()[0] == 0
+    assert con.execute(f"SELECT min(n) FROM (SELECT count(DISTINCT customer_id) AS n FROM '{out}/customers.parquet' GROUP BY age, gender)").fetchone()[0] >= 5
+    page = (shop / "plain-to-sign.html").read_text()
+    assert "made coarser (10)" in page and "Quorn" not in page
+    assert main(["check", str(out), "--copy", "--source", str(shop / "real")]) == 0
+    fine = shop / "fine"
+    assert main(["copy", str(shop / "real"), "-o", str(fine), "--fine"]) == 0
+    assert "Coarser" not in capsys.readouterr().out
+    assert con.execute(f"SELECT count(*) FROM '{fine}/customers.parquet' WHERE age % 10 <> 0").fetchone()[0] > 0
+    assert main(["check", str(fine), "--copy", "--fine", "--source", str(shop / "real")]) == 0
+
+
+def test_the_default_with_a_saved_profile_and_a_column_to_keep(shop, capsys):
+    assert main(["profile", str(shop / "real"), "-o", str(shop / "p.json")]) == 0
+    assert main(["copy", str(shop / "real"), "-o", str(shop / "saved"), "--profile", str(shop / "p.json")]) == 0
+    assert "Coarser: customers.age (10)." in capsys.readouterr().out
+    assert main(["copy", str(shop / "real"), "-o", str(shop / "kept"), "--keep", "age"]) == 0
+    assert "Coarser" not in capsys.readouterr().out
+    assert duckdb.connect().execute(f"SELECT count(*) FROM '{shop}/kept/customers.parquet' WHERE age % 10 <> 0").fetchone()[0] > 0
+
+
+def test_a_column_that_would_empty_too_much_is_named(tmp_path, capsys):
+    con = duckdb.connect()
+    con.execute(f"""COPY (SELECT 10000 + i AS customer_id, 'Zyla' || chr(97 + i % 26) || ' Quorn' || chr(97 + i // 26 % 26) || chr(97 + i // 676) AS full_name, 20 + (i * 7) % 50 AS age,
+        CASE WHEN i % 2 = 0 THEN 'f' ELSE 'm' END AS gender, 'N' || (i * 13) % 97 AS nationality FROM (SELECT range::INT AS i FROM range(1000))) TO '{tmp_path}/customers.parquet'""")
+    main(["copy", str(tmp_path / "customers.parquet"), "-o", str(tmp_path / "out")])
+    said = capsys.readouterr().out
+    assert "share the same age, gender in customers" in said and "would lose values: nationality in customers" in said
