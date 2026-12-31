@@ -62,6 +62,14 @@ def query(text):
     return name.strip(), sql.strip()
 
 
+def band(text):
+    """age=10, postcode=2, birth_date=year"""
+    name, mark, size = text.rpartition("=")
+    if not mark or not name.strip() or not size.strip():
+        raise argparse.ArgumentTypeError("write column=size, such as age=10, postcode=2 or birth_date=year")
+    return name.strip(), size.strip().lower()
+
+
 def link(text):
     """orders.buyer=customers.id, or a profile: all links between single columns that it found"""
     if "=" not in text:
@@ -103,6 +111,13 @@ def arguments():
 
     def given(c):
         c.add_argument("--links", metavar="FILE", help="links.json: columns whose values must stay equal, also inside other texts, and columns and words to keep")
+
+    def coarser(c, brief=False):
+        say = lambda text: argparse.SUPPRESS if brief else text
+        c.add_argument("--only", type=names, action="extend", default=[], metavar="COL,…", help=say("write these columns and no others, also none that comes later"))
+        c.add_argument("--band", type=band, action="append", default=[], metavar="COL=N", help=say("coarser: age=10 gives 30 to 39, postcode=2 80…, birth_date=year"))
+        c.add_argument("--k", type=int, metavar="N", help=say("at least N persons share the same values of --by, else these are emptied"))
+        c.add_argument("--by", type=names, default=[], metavar="COL,…", help=say("columns of one table that could tell who it is: age,gender"))
 
     def real(c):
         c.add_argument("--real", action="store_true", help="with --json: yes, the output may hold real values")
@@ -159,8 +174,9 @@ def arguments():
     c.add_argument("--profile", help="an open profile of the real tables, saves measuring them again")
     linking(c)
     c.add_argument("--keep", type=names, default=[], metavar="COL,…", help="for a copy: these numbers are no numbers of persons, they may stay")
-    c.add_argument("--copy", action="store_true", help="the made tables are an anonymised copy, one row for one row")
+    c.add_argument("--copy", action="store_true", help="the made tables are an anonymised copy, one row for one row; repeat its --only, --band, --k and --by")
     given(c)
+    coarser(c, brief=True)
     c.add_argument("-o", "--out", help="check.html, or check.json")
     c.add_argument("--no-header", action="store_true", help="the real CSV files have no line with the names of the columns")
     reading(c)
@@ -176,6 +192,8 @@ def arguments():
     c.add_argument("--keep", type=names, default=[], metavar="COL,…", help="columns that stay as they are")
     linking(c)
     given(c)
+    coarser(c)
+    c.add_argument("--report", metavar="FILE", help="a page to read and sign: each column, the check, the risks")
     c.add_argument("--exact-amounts", action="store_true", help="no secret factor on the amounts of persons who stand out by them")
     c.add_argument("--format", choices=["parquet", "csv", "json", "duckdb"], default="parquet")
     c.add_argument("--no-header", action="store_true", help="the CSV files have no line with the names of the columns")
@@ -604,19 +622,20 @@ def make_rows(a, profile, out, con=None, real=None, open_=None):
     return finish_rows(a, out, "made rows", con, real, open_, profile["anonymized"])
 
 
-def finish_rows(a, out, what, con, real, open_, anonymized=True, keep=(), given=None, made=None):
+def finish_rows(a, out, what, con, real, open_, anonymized=True, keep=(), given=None, made=None, without=frozenset()):
     """Checks the written rows, writes the label beside them and says it."""
     from .label import OPEN, label_rows, make_label, not_whole, write_beside
     from .sources import connect
     if anonymized:
         con = con or connect()
-        label = label_rows(con, made or made_views(con, out), what, real, open_, keep, given)
+        label = label_rows(con, made or made_views(con, out), what, real, open_, keep, given, without)
         if a.command == "make" and real:
             label = not_whole(con, label, read_profile(a.profile))
     else:
         label = make_label(OPEN, what)
     write_beside(out, label)
     tell(a, label, **{"output": str(a.out), "rows": str(out)})
+    a.label = label
     return say_label(label)
 
 
@@ -683,10 +702,17 @@ def check_output(a):
         out = a.source[0]
         what = "copy" if a.copy else what_is(out)
         made = made_views(con, out)
-        open_ = measured(con, real, read_profile(a.profile) if a.profile else None, known_links(con, real, a.link)) if real else None
+        less = a.only or a.band or a.k or a.by
+        if less and (not real or what != "copy"):
+            raise Problem("--only, --band and --k belong to a copy and need the real tables: check <output> --copy --source <tables>.")
         given, keep = links_file(a, con, real)
-        known_columns(open_, keep)
-        label = not_whole(con, label_rows(con, made, what, real, open_, keep, given))
+        without = frozenset()
+        if less:
+            real, open_, without, _ = with_less(a, con, real, given)
+        else:
+            open_ = measured(con, real, read_profile(a.profile) if a.profile else None, known_links(con, real, a.link)) if real else None
+            known_columns(open_, keep)
+        label = not_whole(con, label_rows(con, made, what, real, open_, keep, given, without))
         other = exchanged(out)
         if other and not real:
             label = make_label(FOUND if label["found"] else UNPROVEN, what, label["found"], "The files are not the ones that the label beside them was written for.")
@@ -706,9 +732,39 @@ def known_columns(profile, names_):
         raise Problem(f"There is no column {wrong[0]}.")
 
 
+def groups_wanted(a):
+    if (a.k is None) == bool(a.by):
+        raise Problem("--k and --by belong together: --k 5 --by age,postcode,gender")
+    if a.k is not None and a.k < 2:
+        raise Problem("--k must be 2 or more.")
+
+
+def with_less(a, con, views, given=None):
+    """The tables as --band, --only and --k want them: (views, open profile, columns not written, what was done)."""
+    from .check import measured
+    from .narrow import as_words, band as banded, crowded, left_out
+    groups_wanted(a)
+    if a.profile and a.band:
+        raise Problem("--band changes the values before they are measured. Leave --profile out: the tables are then measured.")
+    without = left_out(con, views, a.only)
+    views, bands = banded(con, views, a.band)
+    profile = read_profile(a.profile) if a.profile else None
+    if profile and profile["anonymized"] and a.command == "copy":
+        raise Problem("--profile must be the open profile of the same tables. Leave it out: the tables are then measured.")
+    profile = as_words(measured(con, views, profile, known_links(con, views, a.link)), bands)
+    kept = [*a.keep, *(".".join(x) for x in (given or {}).get("keep", ()))]
+    known_columns(profile, kept)
+    done = {"bands": bands, "groups": None}
+    if a.k:
+        views, done["groups"] = crowded(con, views, profile, a.k, a.by, getattr(a, "hide", ()), kept, without)
+    return views, profile, without, done
+
+
 def do_check(a):
     if not a.made:
         return check_output(a)
+    if a.only or a.band or a.k or a.by:
+        raise Problem("--only, --band and --k belong to check <output> --copy --source <tables>.")
     if a.real:
         raise Problem("Either check <output> --source <tables>, or check <tables> --made <rows>.")
     if a.links:
@@ -788,28 +844,31 @@ def do_copy(a):
     if profile_file(a.source):
         raise Problem(f"{a.source[0]} is a profile. To close it: python -m profiler profile {a.source[0]} --anonymize -o closed.profile.json")
     from .anonymize import anonymize, written_alike
-    from .check import measured
     from .label import UNPROVEN, make_label, write_beside
     from .make import write
     from .sources import connect
     salt = os.environ.get(a.salt_from) if a.salt_from else secrets.token_hex(32)
     if not salt:
         raise Problem(f"The environment variable {a.salt_from} is empty. Put a long random text into it.")
+    groups_wanted(a)
+    if a.report:
+        new_file(a.report, a.source)
+        if Path(a.out).resolve() in Path(a.report).resolve().parents:
+            raise Problem("--report names real columns and what was done to them. Write it outside of the folder that you pass on.")
+    if a.profile and a.link:
+        raise Problem("--link belongs to the command that measures the tables. Leave --profile out, or make the profile again with --link.")
     if a.dry_run:
-        return dry_run(a, [a.out])
+        return dry_run(a, [a.out, *([a.report] if a.report else [])])
     con = connect(memory="1500MB")
     views = open_all(con, a.source, a.no_header, read=how_to_read(a))
     given, keep = links_file(a, con, views)
-    profile = read_profile(a.profile) if a.profile else None
-    if profile and profile["anonymized"]:
-        raise Problem("--profile must be the open profile of the same tables. Leave it out: the tables are then measured.")
-    if profile and a.link:
-        raise Problem("--link belongs to the command that measures the tables. Leave --profile out, or make the profile again with --link.")
-    profile = profile or measured(con, views, None, known_links(con, views, a.link))
-    notes = []
+    views, profile, without, less = with_less(a, con, views, given)
+    notes, ways = [], {}
     write_beside(a.out, make_label(UNPROVEN, "copy", compared="The command did not finish."))
-    write(anonymize(con, views, profile, salt, a.hide, a.keep, a.exact_amounts, notes, given), a.out, a.format)
+    write(anonymize(con, views, profile, salt, a.hide, a.keep, a.exact_amounts, notes, given, without, ways), a.out, a.format)
     print(f"{a.out}: one row for each real row, names and keys replaced.")
+    made = made_views(con, a.out)
+    notes[:0] = say_less(con, made, without, less)
     for line in notes:
         print("- " + line)
     a.result["notes"] = notes
@@ -818,9 +877,32 @@ def do_copy(a):
         say_perhaps(a, profile)
     print("Weaker than made rows: each row still belongs to a real person, and by law such data usually stays personal data.")
     print("The codes can be made again with the same secret text: keep it with the real data." if a.salt_from else "The secret behind the codes was drawn now and is not stored: a second copy will have other codes.")
-    made = made_views(con, a.out)
-    code = finish_rows(a, a.out, "copy", con, views, profile, keep=keep, given=given, made=made)
+    code = finish_rows(a, a.out, "copy", con, views, profile, keep=keep, given=given, made=made, without=without)
+    if a.report:
+        from .pages import copy_page
+        rows = {t: con.execute(f"SELECT count(*) FROM {v}").fetchone()[0] for t, v in made.items()}
+        save(a.report, copy_page(a.label, ways, less["bands"], without, less["groups"], notes, rows))
+        a.result["report"] = str(a.report)
+        print(f"To read and sign: {a.report}")
     return (say_links(a, con, views, made, given) if given else 0) or code
+
+
+def say_less(con, made, without, less):
+    """What --only, --band and --k did, and the groups counted again in the finished copy."""
+    from .narrow import smallest
+    out, g = [], less["groups"]
+    if without:
+        out.append(f"Left out: {', '.join(sorted('.'.join(x) for x in without))}.")
+    if less["bands"]:
+        out.append(f"Coarser: {', '.join('.'.join(x) for x in less['bands'])}.")
+    if g:
+        least, groups = smallest(con, made[g["table"]], g["columns"])
+        if least < g["k"] and g["rows"]:
+            raise Problem(f"The finished copy has a group of {least} rows by {', '.join(g['columns'])}. Do not use it.")
+        what = "persons" if g["persons_known"] else "rows, because no column of the tables tells the person"
+        out.append(f"At least {g['k']} {what}, share the same {', '.join(g['columns'])} in {g['table']} ({number(groups)} groups). For this the values were emptied in {number(g['emptied'])} of {number(g['rows'])} rows."
+                   .replace("persons,", "persons"))
+    return out
 
 
 def do_agent(a):

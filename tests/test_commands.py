@@ -56,7 +56,7 @@ def test_ask_and_help(place, capsys):
     for command in ("profile", "show", "make", "run", "check", "copy", "anonymize", "agent", "ask"):
         with pytest.raises(SystemExit) as e:
             main([command, "--help"])
-        assert e.value.code == 0 and len(capsys.readouterr().out.split("\n")) < 45
+        assert e.value.code == 0 and len(capsys.readouterr().out.split("\n")) < 52
 
 
 def test_errors_are_one_plain_sentence(place, capsys):

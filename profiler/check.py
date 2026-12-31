@@ -72,7 +72,7 @@ def check_copy(con, real, made, profile, keep=()):
     return finish(result)
 
 
-def found_again(con, real, made, profile, closed, disguised=None, words=()):
+def found_again(con, real, made, profile, closed, disguised=None, words=(), without=frozenset()):
     """What is real in the made rows, or with `disguised` in a copy. A table that the source does not have cannot be compared: it fails."""
     out = [safe("table", t, [], count(con, v), 0, False, "this table is not in the source, so nothing in it was compared") for t, v in made.items() if t not in profile["tables"]]
     for t, info in profile["tables"].items():
@@ -80,7 +80,7 @@ def found_again(con, real, made, profile, closed, disguised=None, words=()):
             there = {c.lower(): c for c, *_ in con.execute(f"DESCRIBE SELECT * FROM {made[t]}").fetchall()}
             known = {c.lower(): c for c in info["columns"]}
             out += [safe("column", t, [c], count(con, made[t]), 0, False, "this column is not in the source, so it was not compared") for k, c in there.items() if k not in known]
-            out += [safe("column", t, [c], count(con, real[t]), 0, False, "this column of the source is missing in the copy") for k, c in known.items() if k not in there and disguised is not None]
+            out += [safe("column", t, [c], count(con, real[t]), 0, False, "this column of the source is missing in the copy") for k, c in known.items() if k not in there and disguised is not None and (t, c) not in without]
     out += personal_again(con, real, made, profile, disguised) + names_again(con, real, made, profile, closed)
     if disguised is None:
         out += rows_again(con, real, made, profile) + rare_again(con, real, made, profile)
@@ -90,10 +90,10 @@ def found_again(con, real, made, profile, closed, disguised=None, words=()):
     return out + [s for s in words_again(con, real, made, profile, closed, words) if (s["table"], *s["columns"]) not in known]
 
 
-def leaks(con, real, made, profile, copy, words=()):
+def leaks(con, real, made, profile, copy, words=(), without=frozenset()):
     """Only the part of the check that looks for real values, for the label of an output. words: somebody said that they belong to no company."""
     profile, disguised = with_keys(con, real, profile)
-    return found_again(con, real, made, profile, clean_profile(profile, {}), disguised if copy else None, words)
+    return found_again(con, real, made, profile, clean_profile(profile, {}), disguised if copy else None, words, without)
 
 
 # --- the frame ---

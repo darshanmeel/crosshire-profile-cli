@@ -23,7 +23,7 @@
 <h2 id="install">Install</h2>
 <p><strong>As a command, with a fixed version</strong> (Python 3.12 or newer):</p>
 <pre><code>python3 -m venv ~/crosshire-profile-cli
-~/crosshire-profile-cli/bin/pip install &quot;crosshire-profile-cli @ git+https://github.com/darshanmeel/crosshire-profile-cli.git@v0.4.1&quot;
+~/crosshire-profile-cli/bin/pip install &quot;crosshire-profile-cli @ git+https://github.com/darshanmeel/crosshire-profile-cli.git@v0.5.0&quot;
 ~/crosshire-profile-cli/bin/crosshire-profile --version
 </code></pre>
 <ul>
@@ -227,6 +227,17 @@ $ python -m profiler profile postgres:shop --query &quot;days=SELECT day, sum(am
 <li><strong>The time of the day stays, to the last digit.</strong> Who has the real log finds the persons by it. <code>--hide seen_at</code> closes a column.</li>
 <li><strong>Words stay only where the closed profile shows them too.</strong> Rare ones become <code>country_other</code>.</li>
 <li><strong>Amounts stay, salaries too.</strong> Persons who stand out by them get a secret factor on all their amounts, so totals change, sometimes by a lot; <code>--exact-amounts</code> leaves them. One known fee or price of such a person gives the factor away. <code>--hide salary</code> closes a column.</li>
+</ul>
+<p><strong>Less in the copy: four options</strong></p>
+<pre><code>$ python -m profiler copy data/ -o copy/ --only customer_id,age,postcode,gender,amount \
+    --band age=10 --band postcode=2 --k 5 --by age,postcode,gender --report sign.html
+</code></pre>
+<ul>
+<li><strong><code>--only</code>:</strong> these columns and no others. A column that somebody adds to the table later stays out by itself. The others are read, not written: the check still knows the names in them.</li>
+<li><strong><code>--band</code>:</strong> coarser values. <code>age=10</code> gives <code>30 to 39</code>, <code>postcode=2</code> gives <code>80…</code>, <code>birth_date=year</code> gives <code>year 1984</code>, <code>birth_date=10</code> gives <code>1980 to 1989</code>.</li>
+<li><strong><code>--k 5 --by age,postcode,gender</code>:</strong> at least 5 persons share the same three values. Where fewer do, these values become empty; the rows stay, so joins and sums stay. Persons are counted, not rows; when no column tells the person, rows are counted and the command says so. It looks at these columns of one table only: another column can still tell who it is.</li>
+<li><strong><code>--report sign.html</code>:</strong> one page for the person who lets the copy go: what was done to each column, where real values stay, what the check found, what is still a risk, and a place to sign. Keep it with the real data.</li>
+<li><code>check copy/ --copy --source data/</code> needs the same <code>--only</code>, <code>--band</code>, <code>--k</code> and <code>--by</code>.</li>
 </ul>
 <p><strong>With or without <code>--links</code>?</strong> Only tables: leave it out, <code>copy</code> finds the keys itself and the tables still join. Ids or names inside JSON, paths or messages: use it. Without it such a text becomes filler words.</p>
 <p><strong><code>copy --links</code>: relations you know already survive, and each one is counted before and after</strong>, for records of platforms such as query history and pipeline runs. Tried with example records only, not with real ones yet. Name the relations in a file, <code>links.json</code>:</p>

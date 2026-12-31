@@ -191,6 +191,42 @@ def figure(x, share):
     return "" if x is None else E(x) if isinstance(x, str) else percent(x) if share else number(x)
 
 
+WAYS = {"kept": ("unchanged", True), "category": ("frequent words stay, rare ones become \"other\"", True), "number as text": ("unchanged number", True), "place": ("rounded to about 100 km", True),
+        "hidden": ("emptied, or a code for each value", False), "code": ("a code for each value", False), "number code": ("another number for each value", False), "uuid": ("another id for each value", False),
+        "moved": ("moved by a secret number of days, the time of the day stays", False), "moved as text": ("moved by a secret number of days", False), "moved as number": ("moved by a secret time", False),
+        "follows": ("worked out again from the moved date", False), "name": ("an invented name", False), "mail": ("an invented mail", False), "phone": ("an invented phone", False), "iban": ("an invented bank number", False),
+        "ip": ("an invented address", False), "address": ("an invented address", False), "house": ("another house number", False), "text": ("filler words of the same length", False), "url": ("an invented address", False),
+        "blank": ("emptied", False), "given": ("replaced by the links file", False)}
+
+
+def copy_page(label, ways, bands, without, groups, notes, rows):
+    """One page for the person who lets a copy go: each column, what the check found, what stays a risk, and a place to sign."""
+    ok = label["state"] == CHECKED
+    first, *more = lines(label)
+    body = f"<h1>Anonymised copy: what was done</h1><div class=\"banner{'' if ok else ' bad'}\"><b>{E(first)}</b></div>"
+    body += "<ul>" + "".join(f"<li>{E(x)}</li>" for x in more) + "</ul>" if more else ""
+    body += f'<p class="soft">Made on {datetime.now():%Y-%m-%d %H:%M}. No value stands here, only names of columns and figures.</p>'
+    body += "<h2>Each column</h2><p><b>Look at the lines with real values:</b> are these columns fine for the reader of the copy?</p>"
+    for t, cols in ways.items():
+        found = []
+        for c, way in cols.items():
+            what, stays = WAYS.get(way, (way, True))
+            if (t, c) in bands:
+                what, stays = f"made coarser ({bands[t, c]}), then: {what}", way in ("kept", "category")
+            found.append((not stays, [E(c), E(what), '<span class="mid">yes</span>' if stays else "no"]))
+        body += f"<h3>{E(t)}, {number(rows.get(t, 0))} rows</h3>" + grid(["Column", "What was done", "Real values stay"], [x for _, x in sorted(found, key=lambda x: x[0])])
+    if without:
+        body += f"<h2>Left out</h2><p>{E(', '.join(sorted('.'.join(x) for x in without)))}</p>"
+    if notes:
+        body += "<h2>What to know</h2><ul>" + "".join(f"<li>{E(x)}</li>" for x in notes) + "</ul>"
+    risks = ["Each row still belongs to a real person. By law such data usually stays personal data.", "Who knows a fact already, such as a fee or the day of one event, can still find a person by it."]
+    risks.append(f"The groups were counted by {', '.join(groups['columns'])} in {groups['table']} only. Another column, or the rows of another table, can still tell persons apart." if groups
+                 else "Small groups were not looked at: somebody can stand out by age, place and gender together. --k 5 --by age,postcode,gender takes care of it.")
+    body += "<h2>What stays a risk</h2><ul>" + "".join(f"<li>{E(x)}</li>" for x in risks) + "</ul>"
+    body += "<h2>Decision</h2>" + grid(["Who gets it, and what for", "Until when", "Name", "Date and signature"], [["<br><br><br>"] * 4])
+    return page("Anonymised copy: what was done", body)
+
+
 def check_page(result):
     ok = result["passed"]
     body = f"<h1>Check of the {E(result['what'])}</h1><div class=\"banner{'' if ok else ' bad'}\"><b>{'Passed' if ok else 'Not passed'}.</b> {E(result['verdict'])}</div>"

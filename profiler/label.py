@@ -146,20 +146,22 @@ def label_of(profile):
 
 # --- rows ---
 
-def label_rows(con, made, what, real=None, profile=None, keep=(), given=None):
+def label_rows(con, made, what, real=None, profile=None, keep=(), given=None, without=frozenset()):
     """made, real: {table: view}. profile: the open one of the real tables. keep: number columns that somebody decided to leave.
     given: the links of given.read_links that the copy was made with."""
     heads = headings({t: [c for c, *_ in con.execute(f"DESCRIBE SELECT * FROM {v}").fetchall()] for t, v in made.items()})
     if real is None:
         found = suspicious(con, made) + heads
         return make_label(FOUND if found else UNPROVEN, what, found, "Only looked for mails, phones, bank numbers and usual names. Compare it where the real data is: add --source <tables>")
-    again = [s for s in leaks(con, real, made, profile, what == "copy", (given or {}).get("words", ())) if not s["passed"]]
+    again = [s for s in leaks(con, real, made, profile, what == "copy", (given or {}).get("words", ()), without) if not s["passed"]]
     fine = [s for s in again if given and len(s["columns"]) == 1 and s["table"] in real and s["what"] in ("key", "same values", "rare values") and explained(con, real[s["table"]], made[s["table"]], s["columns"][0], given["words" if (s["table"], s["columns"][0]) in given["inside"] else "said"])]
     # what the file keeps is no finding, unless it looks like a person: names, mails and words of hidden values still count
     kept = [s for s in again if given and s["what"] in ("key", "same values", "rare values") and len(s["columns"]) == 1 and (s["table"], s["columns"][0]) in given["keep"]]
     found = [{"where": s["table"] + "." * bool(s["columns"]) + " and ".join(s["columns"]), "values": s["found"], "text": f"found again ({s['what']})"} for s in again if s not in fine + kept] + heads
     found += ids_again(con, real, made, given) if given else []
     open_ = undecided(con, real, made, profile, keep) if what == "copy" else []
+    if without:                                               # what follows names columns of the copy
+        profile = profile | {"tables": {t: i | {"columns": {c: x for c, x in i["columns"].items() if (t, c) not in without}} for t, i in profile["tables"].items()}}
     times = {f"{t}.{c}" for t, c in moved_numbers(con, real, profile)} if what == "copy" else set()
     numbers = [f"{t}.{c}" for t, i in profile["tables"].items() for c, x in i["columns"].items() if x["kind"] in ("number", "amount", "count")] if what == "copy" else []
     asked, kept_names = {x["where"] for x in open_}, {k.lower() for k in keep}
@@ -171,6 +173,8 @@ def label_rows(con, made, what, real=None, profile=None, keep=(), given=None):
         stay += f" Real times of the day stay in: {', '.join(clocks)}. Who has the real log finds the persons by them, --hide closes a column."
     if coded := [c for c in coded_by_shape(profile) if c not in times] if what == "copy" else []:
         stay += f" Replaced by codes because of their shape, not of their name: {', '.join(coded)}. --keep leaves a column that is a price or a measure."
+    if without:
+        stay += f" Left out on purpose: {len(without)} columns."
     if given:
         stay += (f" Made with given links: one row for each real row, all times moved by one number of weeks, birth dates by another, numbers in number columns exact, without a factor. {WEAK} Not looked for: SQL words in the code of statements, and names of columns, that are no part of a name"
                  f" and {len(given['said'])} words that the file calls words of the systems. Kept as they are: {', '.join('.'.join(x) for x in given['keep']) or 'no columns'}."

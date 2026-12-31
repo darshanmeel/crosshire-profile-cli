@@ -50,10 +50,11 @@ class Unread(AnonymizeError):
     failed = True                                             # not a wrong call: exit code 1
 
 
-def anonymize(con, views, profile, salt, hide=(), keep=(), exact=False, notes=None, given=None):
+def anonymize(con, views, profile, salt, hide=(), keep=(), exact=False, notes=None, given=None, without=frozenset(), done=None):
     """Yields (table, RecordBatch), the rows of every table in a new order. hide: replaced whatever the kind,
     numbers and dates become null. keep: left as it is; a date that is kept shows how far the others moved.
-    exact: no factor for persons who stand out. notes: a list that takes what the user has to know. given: links from given.read_links."""
+    exact: no factor for persons who stand out. notes: a list that takes what the user has to know. given: links from given.read_links.
+    without: {(table, column)} that are read and not written. done: a dictionary that takes {table: {column: way}} of what is written."""
     salt = salt.encode() if isinstance(salt, str) else salt
     if not salt or len(salt) < 16:
         raise AnonymizeError("The salt must have at least 16 characters, best random ones.")
@@ -64,9 +65,12 @@ def anonymize(con, views, profile, salt, hide=(), keep=(), exact=False, notes=No
         job = _job(con, views, profile, secret, hide, keep, exact, given=given)
     except duckdb.Error as e:
         raise Unread(f"The tables could not be read ({type(e).__name__}).") from None         # its own text may quote a row
+    written = {t: some for t, cols in job["cols"].items() if (some := {c: x for c, x in cols.items() if (t, c) not in without})}
     if notes is not None:
-        notes += _notes(job)
-    return _calm(con, (x for t in views for x in _table(job, t)))
+        notes += _notes(job | {"cols": written})
+    if done is not None:
+        done |= {t: {c: x["way"] for c, x in cols.items()} for t, cols in written.items()}
+    return _calm(con, ((t, batch.select(list(written[t])) if without else batch) for t in written for _, batch in _table(job, t)))
 
 
 def ways(con, views, profile, hide=(), keep=()):
